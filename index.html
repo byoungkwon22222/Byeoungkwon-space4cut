@@ -34,7 +34,10 @@
   .sub{color:var(--muted);margin:0 0 14px;font-size:14px}
 
   /* 1. 필터 고르기 */
-  .grid{display:grid;grid-template-columns:repeat(5,1fr);gap:12px}
+  .grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+  .tcard.wide{grid-column:span 2} .tcard.wide canvas{aspect-ratio:2/1}
+  .tcard em{display:block;font-style:normal;font-size:10px;color:#9aa0c8;margin-top:3px}
+  #loading{padding:30px;text-align:center;color:var(--muted)}
   .tcard{position:relative;border-radius:16px;overflow:hidden;background:#0b0c1c;border:2px solid transparent;
     text-align:left;color:var(--text);padding:0;transition:transform .15s,border-color .15s}
   .tcard canvas{display:block;width:100%;aspect-ratio:1/1}
@@ -109,11 +112,11 @@
   #adminLog{white-space:pre-wrap;font-size:13px;color:#cfd3ff;background:rgba(0,0,0,.35);border-radius:10px;padding:10px;min-height:60px;margin-top:10px}
 
   @media (max-width:1000px){
-    .grid{grid-template-columns:repeat(3,1fr)}
+    .grid{grid-template-columns:repeat(2,minmax(0,1fr))}
     .shoot,.result{grid-template-columns:1fr}
     .steps{display:none}
   }
-  @media (max-width:560px){ .grid{grid-template-columns:repeat(2,1fr)} }
+  
 </style>
 </head>
 <body>
@@ -131,7 +134,8 @@
   <section class="screen on" id="s1">
     <div class="panel">
       <h2>어떤 천체 필터로 찍을까요?</h2>
-      <p class="sub">우리은하의 성운과 성단 10가지! 촬영 중에도 바꿀 수 있어요.</p>
+      <p class="sub">우리은하와, 우리은하를 이루는 성운·성단 10가지! 진짜 망원경 사진이에요. 촬영 중에도 바꿀 수 있어요.</p>
+      <div id="loading">✦ 우주 사진 불러오는 중… <span id="loadN">0</span>/11</div>
       <div class="grid" id="themeGrid"></div>
       <div class="row">
         <input type="text" id="nameInput" maxlength="20" placeholder="이름이나 한마디 (선택, 20자까지) 예: 2학년 2반 별빛팀">
@@ -275,7 +279,61 @@ function darkShape(x,pts,fill,rim,blur){
 /* =========================================================
    천체 필터 10종 (교과서 '우리은하를 이루는 천체'와 연결)
    ========================================================= */
+const PHOTOS = {
+ "horsehead": {
+  "u": "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ae/A_reproduction_of_a_composite_colour_image_of_the_Horsehead_Nebula_and_its_immediate_surroundings_-_Eso0202a.jpg/1280px-A_reproduction_of_a_composite_colour_image_of_the_Horsehead_Nebula_and_its_immediate_surroundings_-_Eso0202a.jpg",
+  "c": "ESO (CC BY 4.0)"
+ },
+ "orion": {
+  "u": "https://upload.wikimedia.org/wikipedia/commons/thumb/f/f3/Orion_Nebula_-_Hubble_2006_mosaic_18000.jpg/1280px-Orion_Nebula_-_Hubble_2006_mosaic_18000.jpg",
+  "c": "NASA, ESA, M. Robberto"
+ },
+ "pleiades": {
+  "u": "https://upload.wikimedia.org/wikipedia/commons/thumb/4/4e/Pleiades_large.jpg/1280px-Pleiades_large.jpg",
+  "c": "NASA, ESA, AURA/Caltech, Palomar Obs."
+ },
+ "m13": {
+  "u": "https://upload.wikimedia.org/wikipedia/commons/thumb/7/74/Messier_13_Hubble_WikiSky.jpg/1280px-Messier_13_Hubble_WikiSky.jpg",
+  "c": "NASA, STScI, WikiSky"
+ },
+ "eagle": {
+  "u": "https://upload.wikimedia.org/wikipedia/commons/thumb/6/68/Pillars_of_creation_2014_HST_WFC3-UVIS_full-res_denoised.jpg/1280px-Pillars_of_creation_2014_HST_WFC3-UVIS_full-res_denoised.jpg",
+  "c": "NASA, ESA, Hubble Heritage Team"
+ },
+ "ring": {
+  "u": "https://upload.wikimedia.org/wikipedia/commons/1/13/M57_The_Ring_Nebula.JPG",
+  "c": "Hubble Heritage Team (AURA/STScI/NASA)"
+ },
+ "crab": {
+  "u": "https://upload.wikimedia.org/wikipedia/commons/thumb/0/00/Crab_Nebula.jpg/1280px-Crab_Nebula.jpg",
+  "c": "NASA, ESA, J. Hester, A. Loll"
+ },
+ "trifid": {
+  "u": "https://upload.wikimedia.org/wikipedia/commons/thumb/2/27/Close_up_of_the_Trifid_Nebula_M20.jpg/1280px-Close_up_of_the_Trifid_Nebula_M20.jpg",
+  "c": "Dylan O'Donnell (CC0)"
+ },
+ "rosette": {
+  "u": "https://upload.wikimedia.org/wikipedia/commons/thumb/8/86/Rosette_nebula_s.jpg/1280px-Rosette_nebula_s.jpg",
+  "c": "Nick Wright (UCL), IPHAS"
+ },
+ "double": {
+  "u": "https://upload.wikimedia.org/wikipedia/commons/thumb/7/79/H_and_chi_Persei_%28noao-hcper%29.jpg/1280px-H_and_chi_Persei_%28noao-hcper%29.jpg",
+  "c": "N.A. Sharp/NOIRLab/NSF/AURA (CC BY 4.0)"
+ },
+ "milkyway": {
+  "u": "https://upload.wikimedia.org/wikipedia/commons/thumb/3/35/Guisard_-_Milky_Way.jpg/1280px-Guisard_-_Milky_Way.jpg",
+  "c": "ESO/S. Guisard (CC BY 4.0)"
+ }
+};
 const THEMES = [
+ { id:'milkyway', ko:'우리은하', en:'Milky Way · 은하 중심 (궁수자리 방향)', type:'우리은하', where:'태양계 → 은하 중심 약 8500 pc',
+   desc:'태양계가 속한 은하, 지구에서 보면 은하수', accent:'#d9a95b',
+   tone:{b:1.04,c:1.1,s:1.05,t1:'#f3c98b',t2:'#24305e',tintA:.4,glowA:.24},
+   art(x,w,h,R){ const s=Math.min(w,h),cx=w/2,cy=h/2,u=s/600;
+     bgGrad(x,w,h,'#0b0d1e','#03040a'); fieldStars(x,w,h,R,500,u);
+     lighter(x,()=>{ for(let i=0;i<160;i++){ const t=R()*2-1; ellGlow(x,cx+t*w*0.7,cy-t*h*0.35+gauss(R)*s*0.05,s*(0.06+R()*0.14),0.5,-0.45,R()<0.6?[255,215,160]:[170,190,255],0.08); } glow(x,cx,cy,s*0.25,[255,220,170],0.3); });
+     for(let i=0;i<40;i++){ const t=R()*2-1; ellGlow(x,cx+t*w*0.6,cy-t*h*0.3,s*(0.03+R()*0.06),0.4,-0.45,[10,6,4],0.6); }
+   }},
  { id:'horsehead', ko:'말머리성운', en:'Horsehead Nebula · B33', type:'암흑 성운', where:'오리온자리 · 약 460 pc',
    desc:'뒤쪽 성운의 빛을 가려 어둡게 보이는 말 머리', accent:'#ff4d6d',
    tone:{b:1.02,c:1.12,s:1.08,t1:'#ff3b6b',t2:'#4a0d2a',tintA:.42,glowA:.28},
@@ -402,8 +460,14 @@ const THEMES = [
 const themeById = id => THEMES.find(t=>t.id===id) || THEMES[0];
 
 const artCache = new Map();
-function getArt(t,w,h){ const k=`${t.id}:${w}x${h}`; if(artCache.has(k)) return artCache.get(k);
-  const c=mk(w,h), x=c.getContext('2d'); t.art(x,c.width,c.height,mulberry32(1234+THEMES.indexOf(t)*97)); artCache.set(k,c); return c; }
+function getArt(t,w,h){ const k=`${t.id}:${w}x${h}:${t.img?1:0}`; if(artCache.has(k)) return artCache.get(k);
+  const c=mk(w,h), x=c.getContext('2d');
+  if(t.img) drawCover(x,t.img,c.width,c.height);
+  else t.art(x,c.width,c.height,mulberry32(1234+THEMES.indexOf(t)*97));
+  artCache.set(k,c); return c; }
+function loadPhotos(onEach){ let n=0; return Promise.all(THEMES.map(t=>new Promise(ok=>{ const p=PHOTOS[t.id]; if(!p) return ok();
+  const i=new Image(); i.crossOrigin='anonymous'; let f=0; const done=()=>{ if(f++) return; n++; onEach&&onEach(n); ok(); };
+  i.onload=()=>{ t.img=i; t.credit=p.c; done(); }; i.onerror=done; setTimeout(done,12000); i.src=p.u; }))); }
 
 /* =========================================================
    사진 톤(필터) 적용
@@ -418,7 +482,7 @@ function toneShot(t,src,w,h,bg,ox,oy){
   x.putImageData(d,0,0);
   x.globalCompositeOperation='soft-light'; x.globalAlpha=t.tone.tintA;
   const g=x.createLinearGradient(0,0,w,h); g.addColorStop(0,t.tone.t1); g.addColorStop(1,t.tone.t2); x.fillStyle=g; x.fillRect(0,0,w,h);
-  if(bg){ x.globalCompositeOperation='screen'; x.globalAlpha=t.tone.glowA; x.drawImage(bg,ox,oy,w,h,0,0,w,h); }
+  if(bg){ x.globalCompositeOperation='screen'; x.globalAlpha=t.tone.glowA*(t.img?0.75:1); x.drawImage(bg,ox,oy,w,h,0,0,w,h); }
   x.globalCompositeOperation='source-over'; x.globalAlpha=1;
   const v=x.createRadialGradient(w/2,h/2,Math.min(w,h)*0.35,w/2,h/2,Math.hypot(w,h)/2);
   v.addColorStop(0,'rgba(0,0,0,0)'); v.addColorStop(1,'rgba(0,0,0,.38)'); x.fillStyle=v; x.fillRect(0,0,w,h);
@@ -440,8 +504,8 @@ function drawQR(x,text,X,Y,size){
 function renderCard(t,shots,meta){
   const W=CW*MM, H=CH*MM, c=mk(W,H), x=c.getContext('2d'), u=v=>v*MM;
   const bg=getArt(t,W,H); x.drawImage(bg,0,0);
-  let g=x.createLinearGradient(0,0,0,u(14)); g.addColorStop(0,'rgba(0,0,0,.55)'); g.addColorStop(1,'rgba(0,0,0,0)'); x.fillStyle=g; x.fillRect(0,0,W,u(14));
-  g=x.createLinearGradient(0,u(74),0,H); g.addColorStop(0,'rgba(0,0,0,0)'); g.addColorStop(1,'rgba(0,0,0,.65)'); x.fillStyle=g; x.fillRect(0,u(74),W,H-u(74));
+  let g=x.createLinearGradient(0,0,0,u(14)); g.addColorStop(0,'rgba(0,0,0,.72)'); g.addColorStop(1,'rgba(0,0,0,.15)'); x.fillStyle=g; x.fillRect(0,0,W,u(14));
+  g=x.createLinearGradient(0,u(74),0,H); g.addColorStop(0,'rgba(0,0,0,.15)'); g.addColorStop(0.35,'rgba(0,0,0,.6)'); g.addColorStop(1,'rgba(0,0,0,.8)'); x.fillStyle=g; x.fillRect(0,u(74),W,H-u(74));
 
   const pad=3.5, gap=2, pw=(CW-2*pad-gap)/2, ph=pw/1.5, top=13.4;
   shots.forEach((s,i)=>{ const X=pad+(i%2)*(pw+gap), Y=top+Math.floor(i/2)*(ph+gap);
@@ -454,6 +518,7 @@ function renderCard(t,shots,meta){
   const bd=8.6, bx=pad, by=2.6, art=getArt(t,240,240);
   x.save(); x.beginPath(); x.arc(u(bx+bd/2),u(by+bd/2),u(bd/2),0,TAU); x.clip(); x.drawImage(art,u(bx),u(by),u(bd),u(bd)); x.restore();
   x.strokeStyle='rgba(255,255,255,.85)'; x.lineWidth=u(0.25); x.beginPath(); x.arc(u(bx+bd/2),u(by+bd/2),u(bd/2),0,TAU); x.stroke();
+  x.shadowColor='rgba(0,0,0,.7)'; x.shadowBlur=u(0.8);
   x.textBaseline='alphabetic'; x.fillStyle='#fff'; x.font=`900 ${u(3.9)}px ${FONT}`; x.fillText(t.ko,u(bx+bd+2),u(7.3));
   x.fillStyle='rgba(255,255,255,.78)'; x.font=`600 ${u(2.0)}px ${FONT}`; x.fillText(t.en,u(bx+bd+2),u(10.6));
   x.font=`800 ${u(2.2)}px ${FONT}`; const tw=x.measureText(t.type).width, pr=CW-pad, ph2=u(4.0);
@@ -467,6 +532,8 @@ function renderCard(t,shots,meta){
   x.font=`600 ${u(2.4)}px ${FONT}`; x.fillStyle='rgba(255,255,255,.9)';
   x.fillText(fitText(x,[meta.date,meta.name].filter(Boolean).join('  ·  '),u(qx-pad-3)),u(pad),u(85.6));
   x.font=`500 ${u(1.9)}px ${FONT}`; x.fillStyle='rgba(255,255,255,.65)'; x.fillText('우주네컷 ✦ '+CONFIG.SUB_TEXT,u(pad),u(89.6));
+  if(t.credit){ x.font=`500 ${u(1.35)}px ${FONT}`; x.fillStyle='rgba(255,255,255,.5)'; x.fillText('사진: '+t.credit,u(pad),u(92.3)); }
+  x.shadowBlur=0;
   if(meta.qr){ drawQR(x,meta.qr,u(qx),u(qy),u(qs));
     x.textAlign='right'; x.font=`700 ${u(1.8)}px ${FONT}`; x.fillStyle='rgba(255,255,255,.85)'; x.fillText('사진 받기 ➜',u(qx-1.2),u(89.6)); x.textAlign='left'; }
   else { x.textAlign='right'; x.font=`900 ${u(2.6)}px ${FONT}`; x.fillStyle='rgba(255,255,255,.85)'; x.fillText('SPACE 4CUT ✦',u(CW-pad),u(89.6)); x.textAlign='left'; }
@@ -484,9 +551,9 @@ function show(n){ ['s1','s2','s3'].forEach((id,i)=>{ $('#'+id).classList.toggle(
 function buildThemeUI(){
   const grid=$('#themeGrid'), chips=$('#chips'); grid.innerHTML=''; chips.innerHTML='';
   THEMES.forEach(t=>{
-    const b=document.createElement('button'); b.className='tcard'; b.dataset.id=t.id;
-    const cv=mk(240,240); cv.getContext('2d').drawImage(getArt(t,240,240),0,0);
-    b.appendChild(cv); b.insertAdjacentHTML('beforeend',`<div class="meta"><b>${t.ko}</b><i>${t.type}</i><small>${t.desc}</small></div>`);
+    const wide=t.id==='milkyway'; const b=document.createElement('button'); b.className='tcard'+(wide?' wide':''); b.dataset.id=t.id;
+    const cv=wide?mk(640,320):mk(320,320); cv.getContext('2d').drawImage(getArt(t,cv.width,cv.height),0,0);
+    b.appendChild(cv); b.insertAdjacentHTML('beforeend',`<div class="meta"><b>${t.ko}</b><i>${t.type}</i><small>${t.desc}</small>${t.credit?`<em>사진: ${t.credit}</em>`:''}</div>`);
     b.onclick=()=>setTheme(t.id); grid.appendChild(b);
     const ch=document.createElement('button'); ch.className='chip'; ch.dataset.id=t.id;
     const c2=mk(56,56); c2.getContext('2d').drawImage(getArt(t,240,240),0,0,56,56); ch.appendChild(c2);
@@ -623,6 +690,7 @@ window.addEventListener('DOMContentLoaded',()=>{
   drawSky(); addEventListener('resize',drawSky);
   $('#schoolLine').textContent=`${CONFIG.SCHOOL_TEXT} · ${CONFIG.SUB_TEXT}`;
   buildThemeUI(); refreshSlots();
+  loadPhotos(n=>{ $('#loadN').textContent=n; }).then(()=>{ $('#loading').style.display='none'; buildThemeUI(); });
   $('#goShoot').onclick=()=>{ show(2); if(!stream) startCam(); };
   $('#backBtn').onclick=()=>show(1);
   $('#shootBtn').onclick=()=>{ if(state.shots.every(Boolean)) state.shots=[null,null,null,null]; shootMissing(); };
