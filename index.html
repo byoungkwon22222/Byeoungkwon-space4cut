@@ -563,7 +563,7 @@ function renderCard(t,shots,meta){
   x.font=`600 ${u(2.4)}px ${FONT}`; x.fillStyle='rgba(255,255,255,.9)';
   x.fillText(fitText(x,[meta.date,meta.name].filter(Boolean).join('  ·  '),u(qx-pad-3)),u(pad),u(85.6));
   x.font=`500 ${u(1.9)}px ${FONT}`; x.fillStyle='rgba(255,255,255,.65)'; x.fillText('우주네컷 ✦ '+CONFIG.SUB_TEXT,u(pad),u(89.6));
-  if(t.credit){ x.font=`500 ${u(1.35)}px ${FONT}`; x.fillStyle='rgba(255,255,255,.5)'; x.fillText('사진: '+t.credit,u(pad),u(92.3)); }
+  { const cr=[...new Set([t,...cuts].map(o=>o.credit).filter(Boolean))].join(' · '); if(cr){ x.font=`500 ${u(1.3)}px ${FONT}`; x.fillStyle='rgba(255,255,255,.5)'; x.fillText(fitText(x,'사진: '+cr,u(qx-pad-2)),u(pad),u(92.3)); } }
   x.shadowBlur=0;
   if(meta.qr){ drawQR(x,meta.qr,u(qx),u(qy),u(qs));
     x.textAlign='right'; x.font=`700 ${u(1.8)}px ${FONT}`; x.fillStyle='rgba(255,255,255,.85)'; x.fillText('사진 받기 ➜',u(qx-1.2),u(89.6)); x.textAlign='left'; }
