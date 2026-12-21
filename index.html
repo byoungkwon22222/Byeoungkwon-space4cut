@@ -67,6 +67,11 @@
   #ovTint{mix-blend-mode:soft-light}
   #ovGlow{mix-blend-mode:screen;width:100%;height:100%}
   #ovVig{background:radial-gradient(ellipse at center,transparent 55%,rgba(0,0,0,.45))}
+  #pv{width:100%;height:100%;display:none}
+  .stage.seg #pv{display:block} .stage.seg #ovTint,.stage.seg #ovGlow,.stage.seg #ovVig{display:none}
+  .cutlabel{position:absolute;right:12px;top:12px;padding:6px 12px;border-radius:99px;background:rgba(0,0,0,.55);font-size:14px}
+  .cutlabel small{color:#c9cbe6}
+  #segNote{font-size:12px;color:var(--muted)}
   #count{position:absolute;inset:0;display:grid;place-items:center;font-size:min(26vw,220px);font-weight:900;
     color:#fff;text-shadow:0 0 40px rgba(140,110,255,.9);pointer-events:none}
   #flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none}
@@ -153,7 +158,9 @@
           <div class="ov" id="ovTint"></div>
           <canvas class="ov" id="ovGlow" width="600" height="400"></canvas>
           <div class="ov" id="ovVig"></div>
+          <canvas class="ov" id="pv" width="720" height="480"></canvas>
           <div class="shotno" id="shotNo">1 / 4</div>
+          <div class="cutlabel" id="cutLabel"></div>
           <div id="count"></div>
           <div id="flash"></div>
           <div class="camerr" id="camErr"></div>
@@ -176,7 +183,8 @@
           <button class="ghost" id="clearBtn">4컷 모두 지우기</button>
           <button class="ghost" id="backBtn">← 필터 다시 고르기</button>
         </div>
-        <div class="note">칸을 누르면 그 컷만 다시 찍어요.</div>
+        <div class="note">칸을 누르면 그 컷만 다시 찍어요. 아래 천체를 누르면 <b>지금 찍을 컷의 배경</b>이 바뀌어요.</div>
+        <div id="segNote">✂️ 배경 오리기 준비 중…</div>
       </div>
     </div>
   </section>
@@ -474,7 +482,26 @@ function loadPhotos(onEach){ let n=0; return Promise.all(THEMES.map(t=>new Promi
    ========================================================= */
 function drawCover(x,src,w,h){ const sw=src.width||src.videoWidth, sh=src.height||src.videoHeight, ar=w/h;
   let cw=sw, ch=sw/ar; if(ch>sh){ch=sh;cw=sh*ar;} x.drawImage(src,(sw-cw)/2,(sh-ch)/2,cw,ch,0,0,w,h); }
+function adjustTone(x,w,h,tn){ const d=x.getImageData(0,0,w,h), p=d.data, {b,c:ct,s}=tn;
+  for(let i=0;i<p.length;i+=4){ let r=((p[i]-128)*ct+128)*b, g=((p[i+1]-128)*ct+128)*b, bl=((p[i+2]-128)*ct+128)*b;
+    const l=0.299*r+0.587*g+0.114*bl; p[i]=l+(r-l)*s; p[i+1]=l+(g-l)*s; p[i+2]=l+(bl-l)*s; }
+  x.putImageData(d,0,0); }
+// 사람만 오려서 성운 배경 위에 올리기
+function composeCut(x,src,mask,ct,w,h){
+  x.drawImage(getArt(ct,w,h),0,0); x.fillStyle='rgba(0,0,0,.12)'; x.fillRect(0,0,w,h);
+  const p=mk(w,h), px=p.getContext('2d'); drawCover(px,src,w,h);
+  adjustTone(px,w,h,{b:1.04,c:1.06,s:1.06});
+  px.globalCompositeOperation='destination-in'; drawCover(px,mask,w,h); px.globalCompositeOperation='source-over';
+  x.save(); x.shadowColor=ct.accent; x.shadowBlur=Math.max(4,w*0.03); x.drawImage(p,0,0); x.restore();
+  x.drawImage(p,0,0);
+  x.globalCompositeOperation='soft-light'; x.globalAlpha=0.22;
+  const g=x.createLinearGradient(0,0,w,h); g.addColorStop(0,ct.tone.t1); g.addColorStop(1,ct.tone.t2); x.fillStyle=g; x.fillRect(0,0,w,h);
+  x.globalCompositeOperation='source-over'; x.globalAlpha=1;
+  const v=x.createRadialGradient(w/2,h/2,Math.min(w,h)*0.4,w/2,h/2,Math.hypot(w,h)/2);
+  v.addColorStop(0,'rgba(0,0,0,0)'); v.addColorStop(1,'rgba(0,0,0,.3)'); x.fillStyle=v; x.fillRect(0,0,w,h);
+}
 function toneShot(t,src,w,h,bg,ox,oy){
+  if(src.mask){ const c=mk(w,h); composeCut(c.getContext('2d'),src,src.mask,t,c.width,c.height); return c; }
   const c=mk(w,h), x=c.getContext('2d'); w=c.width; h=c.height; drawCover(x,src,w,h);
   const d=x.getImageData(0,0,w,h), p=d.data, {b,c:ct,s}=t.tone;
   for(let i=0;i<p.length;i+=4){ let r=((p[i]-128)*ct+128)*b, g=((p[i+1]-128)*ct+128)*b, bl=((p[i+2]-128)*ct+128)*b;
@@ -508,11 +535,15 @@ function renderCard(t,shots,meta){
   g=x.createLinearGradient(0,u(74),0,H); g.addColorStop(0,'rgba(0,0,0,.15)'); g.addColorStop(0.35,'rgba(0,0,0,.6)'); g.addColorStop(1,'rgba(0,0,0,.8)'); x.fillStyle=g; x.fillRect(0,u(74),W,H-u(74));
 
   const pad=3.5, gap=2, pw=(CW-2*pad-gap)/2, ph=pw/1.5, top=13.4;
-  shots.forEach((s,i)=>{ const X=pad+(i%2)*(pw+gap), Y=top+Math.floor(i/2)*(ph+gap);
-    const img=toneShot(t,s,u(pw),u(ph),bg,u(X),u(Y));
+  const cuts=meta.cuts||[t,t,t,t];
+  shots.forEach((s,i)=>{ const X=pad+(i%2)*(pw+gap), Y=top+Math.floor(i/2)*(ph+gap), ct=cuts[i]||t;
+    const img= ct===t ? toneShot(t,s,u(pw),u(ph),bg,u(X),u(Y)) : toneShot(ct,s,u(pw),u(ph),getArt(ct,Math.round(u(pw)),Math.round(u(ph))),0,0);
     x.save(); x.shadowColor=t.accent; x.shadowBlur=u(1.6); rr(x,u(X),u(Y),u(pw),u(ph),u(1.4)); x.fillStyle='#000'; x.fill(); x.restore();
     x.save(); rr(x,u(X),u(Y),u(pw),u(ph),u(1.4)); x.clip(); x.drawImage(img,u(X),u(Y)); x.restore();
-    x.strokeStyle='rgba(255,255,255,.6)'; x.lineWidth=u(0.22); rr(x,u(X),u(Y),u(pw),u(ph),u(1.4)); x.stroke(); });
+    x.strokeStyle='rgba(255,255,255,.6)'; x.lineWidth=u(0.22); rr(x,u(X),u(Y),u(pw),u(ph),u(1.4)); x.stroke();
+    if(meta.cuts){ x.font=`800 ${u(1.75)}px ${FONT}`; const cw2=x.measureText(ct.ko).width+u(2.4), chh=u(3.1);
+      x.fillStyle='rgba(0,0,0,.55)'; rr(x,u(X+1.2),u(Y+ph-1.2)-chh,cw2,chh,chh/2); x.fill();
+      x.fillStyle='#fff'; x.fillText(ct.ko,u(X+1.2)+u(1.2),u(Y+ph-1.2)-chh*0.3); } });
 
   // 머리글: 천체 배지 + 이름
   const bd=8.6, bx=pad, by=2.6, art=getArt(t,240,240);
@@ -544,7 +575,9 @@ function renderCard(t,shots,meta){
    화면 · 상태
    ========================================================= */
 const $=s=>document.querySelector(s);
-const state={ theme:THEMES[0], shots:[null,null,null,null], timer:5, facing:'user', mirror:true, busy:false, last:null };
+const CUT_ORDER=['milkyway','horsehead','orion','pleiades','eagle','ring','crab','trifid','rosette','m13','double'];
+function defaultCuts(id){ const i=CUT_ORDER.indexOf(id); return [0,1,2,3].map(k=>CUT_ORDER[(i+k*3+CUT_ORDER.length)%CUT_ORDER.length]); }
+const state={ cuts:defaultCuts('milkyway'), target:0, theme:THEMES[0], shots:[null,null,null,null], timer:5, facing:'user', mirror:true, busy:false, last:null };
 
 function show(n){ ['s1','s2','s3'].forEach((id,i)=>{ $('#'+id).classList.toggle('on',i===n-1); $('#st'+(i+1)).classList.toggle('on',i===n-1); }); window.scrollTo(0,0); }
 
@@ -557,17 +590,23 @@ function buildThemeUI(){
     b.onclick=()=>setTheme(t.id); grid.appendChild(b);
     const ch=document.createElement('button'); ch.className='chip'; ch.dataset.id=t.id;
     const c2=mk(56,56); c2.getContext('2d').drawImage(getArt(t,240,240),0,0,56,56); ch.appendChild(c2);
-    ch.insertAdjacentText('beforeend',t.ko); ch.onclick=()=>setTheme(t.id); chips.appendChild(ch);
+    ch.insertAdjacentText('beforeend',t.ko); ch.onclick=()=>setCut(t.id); chips.appendChild(ch);
   });
   setTheme(state.theme.id);
 }
 function setTheme(id){
-  state.theme=themeById(id); const t=state.theme;
-  document.querySelectorAll('.tcard,.chip').forEach(e=>e.classList.toggle('sel',e.dataset.id===id));
+  state.theme=themeById(id); state.cuts=defaultCuts(id);
+  document.querySelectorAll('.tcard').forEach(e=>e.classList.toggle('sel',e.dataset.id===id));
+  setLiveFx(); refreshSlots();
+}
+function setCut(id){ state.cuts[state.target]=id; setLiveFx(); refreshSlots(); }
+function setLiveFx(){
+  const t=themeById(state.cuts[state.target]);
+  document.querySelectorAll('.chip').forEach(e=>e.classList.toggle('sel',e.dataset.id===t.id));
+  $('#cutLabel').innerHTML=`<b>${state.target+1}번 컷 배경</b> · ${t.ko} <small>(아래에서 바꾸기)</small>`;
   $('#video').style.filter=`brightness(${t.tone.b}) contrast(${t.tone.c}) saturate(${t.tone.s})`;
   $('#ovTint').style.background=`linear-gradient(135deg,${t.tone.t1},${t.tone.t2})`; $('#ovTint').style.opacity=t.tone.tintA;
   const gc=$('#ovGlow'); gc.style.opacity=t.tone.glowA; const gx=gc.getContext('2d'); gx.clearRect(0,0,600,400); gx.drawImage(getArt(t,600,400),0,0);
-  refreshSlots();
 }
 
 /* ---------- 카메라 ---------- */
@@ -595,10 +634,10 @@ function beep(f=880,d=0.09){ try{ actx=actx||new (window.AudioContext||window.we
   o.start(); g.gain.exponentialRampToValueAtTime(0.0001,actx.currentTime+d); o.stop(actx.currentTime+d); }catch(e){} }
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function countdownShot(i){
-  $('#shotNo').textContent=`${i+1} / 4`;
+  state.target=i; setLiveFx(); $('#shotNo').textContent=`${i+1} / 4`;
   for(let n=state.timer;n>0;n--){ $('#count').textContent=n; beep(n<=3?990:660); await sleep(1000); }
   $('#count').textContent=''; const f=$('#flash'); f.classList.remove('go'); void f.offsetWidth; f.classList.add('go'); beep(1500,0.18);
-  const c=grab(); if(c) state.shots[i]=c; refreshSlots(); await sleep(500);
+  const c=grab(); if(c){ if(seg){ try{ c.mask=maskOf(c); }catch(e){ console.warn(e); } } state.shots[i]=c; } refreshSlots(); await sleep(500);
 }
 async function shootMissing(only){
   if(state.busy) return; state.busy=true; setBusyUI(true);
@@ -610,12 +649,42 @@ function setBusyUI(b){ ['#shootBtn','#doneBtn','#clearBtn','#backBtn','#flipCam'
 function refreshSlots(){
   const box=$('#slots'); box.innerHTML=''; const next=state.shots.findIndex(s=>!s);
   state.shots.forEach((s,i)=>{ const b=document.createElement('button'); b.className='slot'+(s?' filled':'')+(i===next?' next':'');
-    if(s){ const im=new Image(); im.src=toneShot(state.theme,s,240,160,getArt(state.theme,240,160),0,0).toDataURL('image/jpeg',.8); b.appendChild(im); }
+    const ct=themeById(state.cuts[i]);
+    if(s){ const im=new Image(); im.src=toneShot(ct,s,240,160,getArt(ct,240,160),0,0).toDataURL('image/jpeg',.8); b.appendChild(im); }
     else b.textContent=i+1;
-    b.onclick=()=>{ if(!state.busy) shootMissing(i); }; box.appendChild(b); });
+    b.onclick=()=>{ if(!state.busy){ state.target=i; setLiveFx(); shootMissing(i); } }; box.appendChild(b); });
+  if(!state.busy && next>=0 && next!==state.target){ state.target=next; setLiveFx(); }
   const full=state.shots.every(Boolean);
   $('#doneBtn').disabled=!full || state.busy;
   $('#shootBtn').textContent= full ? '● 4컷 모두 다시 찍기' : (next>0 ? `● 이어서 촬영 (${next+1}번부터)` : '● 촬영 시작');
+}
+
+/* ---------- 배경 오리기 (MediaPipe 셀피 분할, 기기 안에서만 처리) ---------- */
+const MP='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+const SEG_MODEL='https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite';
+let seg=null, lastTs=0, lastPv=0;
+function nextTs(){ lastTs=Math.max(performance.now(),lastTs+1); return lastTs; }
+function maskOf(src){
+  const r=seg.segmentForVideo(src,nextTs()); const m=r.confidenceMasks[0], w=m.width, h=m.height, a=m.getAsFloat32Array();
+  const c=mk(w,h), x=c.getContext('2d'), d=x.createImageData(w,h);
+  for(let i=0;i<a.length;i++){ let v=(a[i]-0.3)/0.4; v=v<0?0:v>1?1:v; d.data[i*4+3]=v*v*(3-2*v)*255; }
+  x.putImageData(d,0,0); if(r.close) r.close(); return c;
+}
+async function initSeg(){
+  try{
+    const m=await import(MP+'/vision_bundle.mjs'); const fs=await m.FilesetResolver.forVisionTasks(MP+'/wasm');
+    const make=d=>m.ImageSegmenter.createFromOptions(fs,{baseOptions:{modelAssetPath:SEG_MODEL,delegate:d},runningMode:'VIDEO',outputConfidenceMasks:true,outputCategoryMask:false});
+    try{ seg=await make('GPU'); }catch(e){ seg=await make('CPU'); }
+    $('#stage').classList.add('seg'); $('#segNote').textContent='✂️ 배경 오리기 켜짐 — 컷마다 다른 천체가 뒤에 나와요';
+    requestAnimationFrame(previewLoop);
+  }catch(e){ console.warn('배경 오리기 끔',e); $('#segNote').textContent='배경 오리기를 쓸 수 없어 필터 모드로 찍어요'; }
+}
+const pvSrc=mk(480,320);
+function previewLoop(now){
+  requestAnimationFrame(previewLoop);
+  const v=$('#video'); if(!$('#s2').classList.contains('on') || !v.videoWidth || now-lastPv<66) return; lastPv=now;
+  const fx=pvSrc.getContext('2d'); fx.save(); if(state.mirror){ fx.translate(480,0); fx.scale(-1,1); } drawCover(fx,v,480,320); fx.restore();
+  try{ const pv=$('#pv'); composeCut(pv.getContext('2d'),pvSrc,maskOf(pvSrc),themeById(state.cuts[state.target]),pv.width,pv.height); }catch(e){}
 }
 
 /* ---------- 결과 · 전송 ---------- */
@@ -629,7 +698,7 @@ async function finish(){
   const id=newId(), t=state.theme, name=$('#nameInput').value.trim();
   const qr= CONFIG.GAS_URL ? `${CONFIG.GAS_URL}?id=${id}` : '';
   try{ await document.fonts.ready; }catch(e){}
-  const card=renderCard(t,state.shots,{date:today(),name,qr});
+  const card=renderCard(t,state.shots,{date:today(),name,qr,cuts:state.cuts.map(themeById)});
   const dataUrl=card.toDataURL('image/jpeg',0.92);
   state.last={id,dataUrl,theme:t,name,qr};
   $('#cardImg').src=dataUrl; $('#qrBox').style.display='none'; $('#retryBtn').style.display='none';
@@ -689,7 +758,7 @@ function drawSky(){ const c=$('#sky'), x=c.getContext('2d'); c.width=innerWidth;
 window.addEventListener('DOMContentLoaded',()=>{
   drawSky(); addEventListener('resize',drawSky);
   $('#schoolLine').textContent=`${CONFIG.SCHOOL_TEXT} · ${CONFIG.SUB_TEXT}`;
-  buildThemeUI(); refreshSlots();
+  buildThemeUI(); refreshSlots(); initSeg();
   loadPhotos(n=>{ $('#loadN').textContent=n; }).then(()=>{ $('#loading').style.display='none'; buildThemeUI(); });
   $('#goShoot').onclick=()=>{ show(2); if(!stream) startCam(); };
   $('#backBtn').onclick=()=>show(1);
@@ -701,7 +770,7 @@ window.addEventListener('DOMContentLoaded',()=>{
   $('#mirrorBtn').onclick=()=>{ state.mirror=!state.mirror; $('#mirrorBtn').classList.toggle('on',state.mirror); $('#video').classList.toggle('mirror',state.mirror); };
   document.querySelectorAll('#timerBtns button').forEach(b=>b.onclick=()=>{ state.timer=+b.dataset.t; document.querySelectorAll('#timerBtns button').forEach(o=>o.classList.toggle('on',o===b)); });
   $('#saveBtn').onclick=saveLocal; $('#retryBtn').onclick=upload;
-  $('#nextBtn').onclick=()=>{ state.shots=[null,null,null,null]; state.last=null; $('#nameInput').value=''; refreshSlots(); show(1); };
+  $('#nextBtn').onclick=()=>{ state.shots=[null,null,null,null]; state.target=0; state.last=null; $('#nameInput').value=''; refreshSlots(); show(1); };
   if(new URLSearchParams(location.search).has('admin')){ $('#admin').classList.add('on'); try{ $('#adminKey').value=localStorage.getItem('s4c_key')||''; }catch(e){} }
   $('#aStatus').onclick=()=>adminCall('status'); $('#aFlush').onclick=()=>adminCall('flush'); $('#aRelease').onclick=()=>adminCall('release');
 });
