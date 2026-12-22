@@ -12,7 +12,8 @@
     --bg:#05060f; --panel:rgba(20,22,48,.72); --line:rgba(150,160,255,.18);
     --text:#eef0ff; --muted:#9aa0c8; --accent:#8b6cff; --accent2:#4fd1ff; --ok:#3ee0a1; --warn:#ffb648;
   }
-  *{box-sizing:border-box}
+  *{box-sizing:border-box;min-width:0}
+  html,body{overflow-x:hidden}
   html,body{margin:0;height:100%;background:var(--bg);color:var(--text);
     font-family:Pretendard,"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif;
     -webkit-tap-highlight-color:transparent; overscroll-behavior:none}
@@ -59,7 +60,7 @@
   .ghost.on{background:rgba(139,108,255,.35);border-color:#b9a8ff}
 
   /* 2. 촬영 */
-  .shoot{display:grid;grid-template-columns:1fr 300px;gap:16px}
+  .shoot{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:16px}
   .stage{position:relative;aspect-ratio:3/2;border-radius:18px;overflow:hidden;background:#000;border:1px solid var(--line)}
   .stage video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
   .stage video.mirror{transform:scaleX(-1)}
@@ -116,9 +117,11 @@
   #admin.on{display:block}
   #adminLog{white-space:pre-wrap;font-size:13px;color:#cfd3ff;background:rgba(0,0,0,.35);border-radius:10px;padding:10px;min-height:60px;margin-top:10px}
 
+  @media (max-width:560px){ .cutlabel{font-size:11px;padding:4px 8px} .shotno{font-size:12px} }
   @media (max-width:1000px){
     .grid{grid-template-columns:repeat(2,minmax(0,1fr))}
-    .shoot,.result{grid-template-columns:1fr}
+    .shoot,.result{grid-template-columns:minmax(0,1fr)}
+    .side{order:2} .big{padding:14px 20px;font-size:17px}
     .steps{display:none}
   }
   
@@ -611,11 +614,13 @@ function setLiveFx(){
 
 /* ---------- 카메라 ---------- */
 let stream=null;
+const IS_MOBILE=/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&/Macintosh/.test(navigator.userAgent));
+const IS_IOS=/iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&/Macintosh/.test(navigator.userAgent));
 async function startCam(){
   const err=$('#camErr'); err.style.display='none';
   try{
     if(stream) stream.getTracks().forEach(t=>t.stop());
-    stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:state.facing,width:{ideal:1920},height:{ideal:1080}}});
+    stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:state.facing,width:{ideal:IS_MOBILE?1280:1920},height:{ideal:IS_MOBILE?720:1080}}});
     const v=$('#video'); v.srcObject=stream; await v.play();
   }catch(e){
     err.style.display='grid';
@@ -623,7 +628,7 @@ async function startCam(){
   }
 }
 function grab(){
-  const v=$('#video'); if(!v.videoWidth) return null;
+  const v=$('#video'); if(!v.videoWidth||!v.videoHeight){ showErr('카메라 화면이 아직 안 나와요. 잠시 후 다시 찍어 주세요.'); return null; }
   const c=mk(960,640), x=c.getContext('2d');
   if(state.mirror){ x.translate(960,0); x.scale(-1,1); }
   drawCover(x,v,960,640); return c;
@@ -637,7 +642,9 @@ async function countdownShot(i){
   state.target=i; setLiveFx(); $('#shotNo').textContent=`${i+1} / 4`;
   for(let n=state.timer;n>0;n--){ $('#count').textContent=n; beep(n<=3?990:660); await sleep(1000); }
   $('#count').textContent=''; const f=$('#flash'); f.classList.remove('go'); void f.offsetWidth; f.classList.add('go'); beep(1500,0.18);
-  const c=grab(); if(c){ if(seg){ try{ c.mask=maskOf(c); }catch(e){ console.warn(e); } } state.shots[i]=c; } refreshSlots(); await sleep(500);
+  let c=null; try{ c=grab(); }catch(e){ showErr('찍기 오류: '+(e.message||e)); }
+  if(c){ if(seg){ try{ c.mask=maskOf(c); }catch(e){ disableSeg('배경 오리기 오류로 필터 모드로 바꿨어요'); } } state.shots[i]=c; }
+  try{ refreshSlots(); }catch(e){ showErr('미리보기 오류: '+(e.message||e)); } await sleep(500);
 }
 async function shootMissing(only){
   if(state.busy) return; state.busy=true; setBusyUI(true);
@@ -674,7 +681,8 @@ async function initSeg(){
   try{
     const m=await import(MP+'/vision_bundle.mjs'); const fs=await m.FilesetResolver.forVisionTasks(MP+'/wasm');
     const make=d=>m.ImageSegmenter.createFromOptions(fs,{baseOptions:{modelAssetPath:SEG_MODEL,delegate:d},runningMode:'VIDEO',outputConfidenceMasks:true,outputCategoryMask:false});
-    try{ seg=await make('GPU'); }catch(e){ seg=await make('CPU'); }
+    if(IS_IOS){ seg=await make('CPU'); } else { try{ seg=await make('GPU'); }catch(e){ seg=await make('CPU'); } }
+    try{ maskOf(mk(64,64)); }catch(e){ seg=null; throw new Error('시험 실행 실패'); }
     $('#stage').classList.add('seg'); $('#segNote').textContent='✂️ 배경 오리기 켜짐 — 컷마다 다른 천체가 뒤에 나와요';
     requestAnimationFrame(previewLoop);
   }catch(e){ console.warn('배경 오리기 끔',e); $('#segNote').textContent='배경 오리기를 쓸 수 없어 필터 모드로 찍어요'; }
@@ -682,10 +690,17 @@ async function initSeg(){
 const pvSrc=mk(480,320);
 function previewLoop(now){
   requestAnimationFrame(previewLoop);
-  const v=$('#video'); if(!$('#s2').classList.contains('on') || !v.videoWidth || now-lastPv<66) return; lastPv=now;
+  const v=$('#video'); if(!$('#s2').classList.contains('on') || !v.videoWidth || now-lastPv<(IS_MOBILE?120:66)) return; lastPv=now;
   const fx=pvSrc.getContext('2d'); fx.save(); if(state.mirror){ fx.translate(480,0); fx.scale(-1,1); } drawCover(fx,v,480,320); fx.restore();
-  try{ const pv=$('#pv'); composeCut(pv.getContext('2d'),pvSrc,maskOf(pvSrc),themeById(state.cuts[state.target]),pv.width,pv.height); }catch(e){}
+  if(!seg) return;
+  try{ const pv=$('#pv'); composeCut(pv.getContext('2d'),pvSrc,maskOf(pvSrc),themeById(state.cuts[state.target]),pv.width,pv.height); pvFail=0; }
+  catch(e){ if(++pvFail>=5) disableSeg('이 기기에서는 배경 오리기가 어려워 필터 모드로 찍어요'); }
 }
+let pvFail=0;
+function disableSeg(msg){ seg=null; $('#stage').classList.remove('seg'); $('#segNote').textContent=msg; state.shots.forEach(s=>{ if(s) delete s.mask; }); }
+function showErr(m){ let b=$('#errBar'); if(!b){ b=document.createElement('div'); b.id='errBar'; b.style.cssText='position:fixed;left:10px;right:10px;bottom:10px;z-index:200;padding:12px 14px;border-radius:12px;background:#5a1020;color:#fff;font-size:14px;box-shadow:0 8px 30px rgba(0,0,0,.5)'; b.onclick=()=>b.remove(); document.body.appendChild(b); } b.textContent='⚠ '+m+' (눌러서 닫기)'; }
+window.addEventListener('error',e=>showErr(e.message||'알 수 없는 오류'));
+window.addEventListener('unhandledrejection',e=>showErr((e.reason&&e.reason.message)||String(e.reason)));
 
 /* ---------- 결과 · 전송 ---------- */
 function today(){ const d=new Date(); return `${d.getFullYear()}.${String(d.getMonth()+1).padStart(2,'0')}.${String(d.getDate()).padStart(2,'0')}`; }
